@@ -1,0 +1,257 @@
+#MYSQL CODE
+
+CREATE DATABASE grocery_store;
+USE grocery_store;
+
+-- PRODUCTS TABLE
+CREATE TABLE products (
+    product_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    category VARCHAR(100) NOT NULL,
+    price DECIMAL(10,2) NOT NULL,
+    stock_quantity INT DEFAULT 0 CHECK (stock_quantity >= 0)
+);
+
+-- CUSTOMERS TABLE
+CREATE TABLE customers (
+    customer_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    email VARCHAR(100),
+    phone VARCHAR(15)
+);
+
+-- SALES TABLE
+CREATE TABLE sales (
+    sale_id INT AUTO_INCREMENT PRIMARY KEY,
+    customer_id INT,
+    customer_phone VARCHAR(15),
+    product_id INT,
+    quantity INT CHECK (quantity > 0),
+    total_amount DECIMAL(10,2),
+    discount DECIMAL(10,2),
+    final_amount DECIMAL(10,2),
+    sale_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (customer_id) REFERENCES customers(customer_id),
+    FOREIGN KEY (product_id) REFERENCES products(product_id)
+);
+
+-- SAMPLE DATA
+INSERT INTO products (name, category, price, stock_quantity)
+VALUES
+('Apple', 'Fruits', 50, 100),
+('Tomato', 'Vegetables', 30, 50),
+('Milk', 'Dairy', 25, 200);
+
+#PYTHON CODE
+
+import mysql.connector
+
+# CONNECT
+try:
+    conn = mysql.connector.connect(
+        host="localhost",
+        user="root",
+        password="unnathi",   # change if needed
+        database="grocery_store"
+    )
+    cursor = conn.cursor()
+    print("Connected successfully!\n")
+except:
+    print("Connection error")
+    exit()
+
+
+# ADD PRODUCT
+def add_product():
+    name = input("Enter product name: ")
+    category = input("Enter category: ")
+    price = float(input("Enter price: "))
+    stock = int(input("Enter stock: "))
+
+    cursor.execute(
+        "INSERT INTO products (name, category, price, stock_quantity) VALUES (%s,%s,%s,%s)",
+        (name, category, price, stock)
+    )
+    conn.commit()
+    print("Product added!\n")
+
+
+# VIEW PRODUCTS
+def view_products():
+    cursor.execute("SELECT * FROM products")
+    rows = cursor.fetchall()
+
+    print(f"\n{'ID':<5}{'Name':<15}{'Category':<15}{'Price':<10}{'Stock'}")
+    print("-"*60)
+
+    for r in rows:
+        print(f"{r[0]:<5}{r[1]:<15}{r[2]:<15}{r[3]:<10}{r[4]}")
+    print()
+
+
+# UPDATE STOCK
+def update_stock():
+    pid = int(input("Enter product ID: "))
+    qty = int(input("Enter quantity to add: "))
+
+    cursor.execute(
+        "UPDATE products SET stock_quantity = stock_quantity + %s WHERE product_id=%s",
+        (qty, pid)
+    )
+    conn.commit()
+    print("Stock updated!\n")
+
+
+# ADD CUSTOMER
+def add_customer():
+    name = input("Enter name: ")
+    email = input("Enter email: ")
+    phone = input("Enter phone: ")
+
+    cursor.execute(
+        "INSERT INTO customers (name,email,phone) VALUES (%s,%s,%s)",
+        (name, email, phone)
+    )
+    conn.commit()
+    print("Customer added!\n")
+
+
+# PROCESS SALE + BILL
+def process_sale():
+    cid = int(input("Enter customer ID: "))
+    pid = int(input("Enter product ID: "))
+    qty = int(input("Enter quantity: "))
+
+    cursor.execute("SELECT name, phone FROM customers WHERE customer_id=%s", (cid,))
+    cust = cursor.fetchone()
+
+    if not cust:
+        print("Customer not found!\n")
+        return
+
+    cname, phone = cust
+
+    cursor.execute("SELECT name, price, stock_quantity FROM products WHERE product_id=%s", (pid,))
+    prod = cursor.fetchone()
+
+    if not prod:
+        print("Product not found!\n")
+        return
+
+    pname, price, stock = prod
+
+    if stock < qty:
+        print("Not enough stock!\n")
+        return
+
+    total = price * qty
+
+    # DISCOUNT
+    discount = 0
+    if total > 500:
+        discount = total * 0.1
+
+    final = total - discount
+
+    cursor.execute(
+        "UPDATE products SET stock_quantity = stock_quantity - %s WHERE product_id=%s",
+        (qty, pid)
+    )
+
+    cursor.execute("""
+        INSERT INTO sales 
+        (customer_id, customer_phone, product_id, quantity, total_amount, discount, final_amount)
+        VALUES (%s,%s,%s,%s,%s,%s,%s)
+    """, (cid, phone, pid, qty, total, discount, final))
+
+    conn.commit()
+
+    print("\n========== BILL ==========")
+    print(f"Customer : {cname}")
+    print(f"Phone    : {phone}")
+    print(f"Product  : {pname}")
+    print(f"Qty      : {qty}")
+    print(f"Total    : ₹{total:.2f}")
+    print(f"Discount : ₹{discount:.2f}")
+    print(f"Final    : ₹{final:.2f}")
+    print("==========================\n")
+
+
+# VIEW ALL BILLS
+def view_all_bills():
+    cursor.execute("""
+        SELECT s.sale_id, c.name, s.customer_phone,
+               s.final_amount, s.discount, s.sale_date
+        FROM sales s
+        JOIN customers c ON s.customer_id = c.customer_id
+        ORDER BY s.sale_date DESC
+    """)
+
+    rows = cursor.fetchall()
+
+    if rows:
+        print("\n{:<5} {:<20} {:<15} {:<12} {:<12} {:<20}".format(
+            "ID", "Name", "Phone", "Bill", "Discount", "Date"
+        ))
+        print("-" * 85)
+
+        for r in rows:
+            print("{:<5} {:<20} {:<15} {:<12} {:<12} {:<20}".format(
+                r[0], r[1], r[2], f"{r[3]:.2f}", f"{r[4]:.2f}", str(r[5])
+            ))
+    else:
+        print("No bills found.\n")
+
+
+# TOTAL SALES TODAY
+def today_total_sales():
+    cursor.execute("""
+        SELECT SUM(final_amount)
+        FROM sales
+        WHERE DATE(sale_date) = CURDATE()
+    """)
+
+    result = cursor.fetchone()
+
+    if result[0]:
+        print(f"\nTotal Sales Today = ₹{result[0]:.2f}\n")
+    else:
+        print("\nNo sales today.\n")
+
+
+# MENU
+while True:
+    print("===== Grocery Store =====")
+    print("1. Add Product")
+    print("2. View Products")
+    print("3. Update Stock")
+    print("4. Add Customer")
+    print("5. Process Sale")
+    print("6. View All Bills")
+    print("7. Total Sales Today")
+    print("8. Exit")
+
+    ch = input("Enter choice: ")
+
+    if ch == '1':
+        add_product()
+    elif ch == '2':
+        view_products()
+    elif ch == '3':
+        update_stock()
+    elif ch == '4':
+        add_customer()
+    elif ch == '5':
+        process_sale()
+    elif ch == '6':
+        view_all_bills()
+    elif ch == '7':
+        today_total_sales()
+    elif ch == '8':
+        break
+    else:
+        print("Invalid choice!\n")
+
+conn.close()
+
